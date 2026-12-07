@@ -1,8 +1,8 @@
 ---
-title: OpenID Recovery Events 1.0 - draft 00
+title: OpenID Recovery Events 1.0 - draft 01
 abbrev: Recovery-Events
 docname: openid-recovery-events-1_0
-date: 2026-12-04
+date: 2026-12-08
 
 ipr: none
 cat: std
@@ -99,8 +99,9 @@ informative:
 --- abstract
 
 This specification defines Security Event Token (SET) {{RFC8417}} event types
-that tell a Receiver how an account recovery ended: whether it was cancelled,
-completed, reversed or contested. It adds an optional recovery identifier to
+that tell a Receiver how an account recovery progressed and ended: whether
+access was granted, and whether the recovery was cancelled, completed, reversed
+or contested. It adds an optional recovery identifier to
 the Recovery Activated event of the RISC profile {{RISC}}, so that a Receiver
 can relate every event about one recovery attempt. The events describe
 outcomes that every account recovery has, whatever mechanism a Transmitter
@@ -123,10 +124,17 @@ a recovery binds, but not that a recovery bound it. A Receiver therefore
 cannot tell a recovered account from one in routine use, cannot learn that a
 recovery was undone, and cannot relate one recovery's events to each other.
 
-This specification defines four event types (Recovery Cancelled, Recovery
-Completed, Recovery Reversed and Recovery Contested) and an optional claim on
-Recovery Activated. It is additive: it changes no existing event, and a
-Receiver that does not implement it is unaffected.
+This specification defines five event types (Recovery Cancelled, Recovery
+Granted, Recovery Completed, Recovery Reversed and Recovery Contested) and
+optional claims on Recovery Activated. It is additive: it changes no existing
+event, and a Receiver that does not implement it is unaffected.
+
+Deployed recovery flows differ in ways that matter to a Receiver: some learn
+which account is being recovered only partway through, some end by issuing a
+time-limited grant through which a new credential is bound later, and they
+revoke the Prior Credentials at different moments, or not at all. The events
+here are defined so that each of these flows maps onto them;
+{{deployed-flows}} shows how common recovery patterns do.
 
 The specification describes outcomes, not mechanisms. It does not prescribe
 how a Transmitter verifies an account holder, and no claim reveals it.
@@ -152,8 +160,22 @@ an account regains access to it, ending with a new credential bound to the
 account.
 
 Recovery Attempt
-: One instance of a Recovery, from its activation until it is cancelled or
+: One instance of a Recovery, from its Activation until it is cancelled or
 completed. A completed Recovery Attempt may later be reversed.
+
+Activation
+: The point at which the Transmitter first associates a Recovery Attempt with
+an account. A flow that begins before the account is known, for example by
+looking up accounts from a phone number or an email address, is activated
+only once it is associated with one. A flow associated with several accounts
+is a separate Recovery Attempt for each. Enrolling a recovery method, such as
+designating a recovery contact, is not an Activation.
+
+Recovery Grant
+: A time-limited means, issued when a Recovery Attempt succeeds, through which
+a new credential can be bound to the account, such as a reset link, a
+temporary access code or a one-time enrolment. A Recovery that binds the new
+credential directly issues none.
 
 Prior Credential
 : A credential bound to the account before the Recovery Attempt was activated.
@@ -228,13 +250,21 @@ Event Type URI:
 
 `https://schemas.openid.net/secevent/risc/event-type/recovery-activated`
 
-This specification adds the following OPTIONAL claim to the Recovery
-Activated event defined in {{RISC}}. A Receiver that does not implement this
-specification ignores it, as {{SSF}} requires for unrecognized claims.
+This specification adds the following claims to the Recovery Activated event
+defined in {{RISC}}. A Receiver that does not implement this specification
+ignores them, as {{SSF}} requires for unrecognized claims. A Transmitter sends
+Recovery Activated at the Activation of a Recovery Attempt, and not before.
 
 recovery_id
 
 > RECOMMENDED, JSON string: as defined in {{recovery-id}}.
+
+cancellable_until
+
+> OPTIONAL, JSON number: the end of a period during which the Recovery Attempt
+can still be cancelled before it succeeds, for example a waiting period or a
+security delay, as a NumericDate. A Transmitter whose Recovery has no such
+period omits it.
 
 When `event_timestamp` is included, its value MUST represent the time at which
 the Recovery Attempt was activated.
@@ -306,10 +336,16 @@ Transmitter and the Receiver:
 >
 > * `prior-credential`: a Prior Credential was used to cancel it
 > * `account-holder`: the account holder cancelled it through another channel
-> * `expired`: it was not completed within the period the Transmitter allows
+> * `recovery-contact`: one or more people designated in advance as recovery
+>   contacts cancelled it
+> * `expired`: it was not completed within the period the Transmitter allows,
+>   including a Recovery Grant that expired unused
 > * `admin`: an administrator of the Transmitter cancelled it
 > * `transmitter`: the Transmitter abandoned it, for example because it could
 >   not be started
+
+A Recovery Attempt whose Recovery Grant is revoked or expires before any
+credential is bound through it is cancelled, not completed.
 
 When `event_timestamp` is included, its value MUST represent the time at which
 the Recovery Attempt ended.
@@ -340,6 +376,74 @@ the Recovery Attempt ended.
 {: #recovery-cancelled-example title="Example: a Recovery Attempt that
  lapsed"}
 
+## Recovery Granted {#recovery-granted}
+
+Event Type URI:
+
+`https://schemas.openid.net/secevent/risc/event-type/recovery-granted`
+
+Recovery Granted signals that a Recovery Attempt succeeded and the Transmitter
+issued a Recovery Grant, through which a new credential can be bound to the
+account. No credential has been bound through it yet. Whoever holds the grant
+can now take over the account, so a Receiver can act at this point rather than
+at Recovery Completed. A Transmitter whose Recovery binds the Recovered
+Credential directly does not send it.
+
+The Recovery Attempt then ends with Recovery Completed, when a credential is
+bound through the grant, or with Recovery Cancelled, when the grant expires or
+is revoked unused.
+
+### Event-Specific Claims {#recovery-granted-claims}
+
+recovery_id
+
+> REQUIRED, JSON string: as defined in {{recovery-id}}.
+
+prior_credentials
+
+> REQUIRED, JSON string: the state of the Prior Credentials once the grant is
+issued, with the values and meaning defined for Recovery Completed
+({{recovery-completed-claims}}).
+
+prior_credentials_until
+
+> OPTIONAL, JSON number: as defined for Recovery Completed.
+
+grant_expires_at
+
+> OPTIONAL, JSON number: the time at which the Recovery Grant stops being
+usable, as a NumericDate.
+
+When `event_timestamp` is included, its value MUST represent the time at which
+the Recovery Grant was issued.
+
+### Examples {#recovery-granted-examples}
+
+~~~json
+{
+    "iss": "https://idp.example.com/",
+    "jti": "b81c4e7f20a9d356",
+    "iat": 1796601060,
+    "aud": "https://rp-a.example.com/",
+    "sub_id": {
+        "format": "iss_sub",
+        "iss": "https://idp.example.com/",
+        "sub": "a-81f3c2"
+    },
+    "events": {
+        "https://schemas.openid.net/secevent/risc/event-type/recovery-granted": {
+            "recovery_id": "c39e1b7d5a04f2e8b61d9c07a3f5e214",
+            "prior_credentials": "revoked",
+            "grant_expires_at": 1796604600,
+            "initiating_entity": "admin",
+            "event_timestamp": 1796601000
+        }
+    }
+}
+~~~
+{: #recovery-granted-example title="Example: an administrator reset that
+revoked the Prior Credentials and issued a one-hour enrolment link"}
+
 ## Recovery Completed {#recovery-completed}
 
 Event Type URI:
@@ -347,7 +451,8 @@ Event Type URI:
 `https://schemas.openid.net/secevent/risc/event-type/recovery-completed`
 
 Recovery Completed signals that a Recovery Attempt succeeded and a new
-credential is bound to the account.
+credential is bound to the account. When the Recovery issued a Recovery Grant,
+it is sent once a credential is bound through that grant.
 
 ### Event-Specific Claims {#recovery-completed-claims}
 
@@ -363,6 +468,12 @@ of the following strings:
 > * `retained`: Prior Credentials still work, and so can be used to reverse
 >   the Recovery
 > * `revoked`: Prior Credentials were revoked by the Recovery
+
+prior_credentials_until
+
+> OPTIONAL, JSON number: when `prior_credentials` is `retained`, the time at
+which the Transmitter has scheduled their revocation, as a NumericDate. It is
+omitted when no revocation is scheduled.
 
 credential_type
 
@@ -429,6 +540,12 @@ Event Type URI:
 Recovery Reversed signals that a completed Recovery Attempt was undone, and
 that the Transmitter revoked the Recovered Credential because the Recovery was
 disputed.
+
+Many deployed flows settle disputes before completion instead, by letting the
+account holder cancel during a waiting period ({{recovery-cancelled}}). A
+Reversal arises where the Prior Credentials outlive completion, for example
+when their revocation is scheduled for a later time or left to the account
+holder ({{deployed-flows}}).
 
 ### Event-Specific Claims {#recovery-reversed-claims}
 
@@ -559,7 +676,13 @@ A Transmitter that supports this specification:
    support staff, documents, or any other party or artifact relied on to verify
    the account holder;
 9. MUST inform the account holder of every Recovery Attempt through every
-   channel the Transmitter holds for them.
+   channel the Transmitter holds for them;
+10. MUST NOT send Recovery Activated, or any other event about a Recovery
+    Attempt, before its Activation;
+11. MUST, when a Recovery ends by issuing a Recovery Grant, send Recovery
+    Granted before the grant can be used, and later end the Recovery Attempt
+    with Recovery Completed or Recovery Cancelled under the same
+    `recovery_id`.
 
 # Receiver Behavior {#receiver-behavior}
 
@@ -578,7 +701,8 @@ is its own policy.
 
 | Event | Suggested response |
 | --- | --- |
-| Recovery Activated | Record the attempt by `recovery_id`; no restriction is needed yet |
+| Recovery Activated | Record the attempt by `recovery_id`; no restriction is needed yet. With `cancellable_until`, expect no outcome before that time |
+| Recovery Granted | Treat the account as passing to whoever holds the grant: hold or step up privileged actions from now, rather than from Recovery Completed |
 | Recovery Cancelled | Close the record; nothing changed on the account |
 | Recovery Completed | Allow ordinary use; hold or step up privileged actions until the account holder re-confirms or the Receiver's own period ends |
 | Recovery Completed, `prior_credentials` `retained` | Expect that the Recovery may be reversed; avoid irreversible actions meanwhile |
@@ -617,6 +741,16 @@ Reversal completeness
 Reversal. Unless they are revoked too (requirement 4 of
 {{transmitter-requirements}}), the Reversal leaves the account reachable.
 
+Grants as bearer access
+: A Recovery Grant can be used by whoever holds it. The account is at risk from
+the moment it is issued, not from the moment a credential is bound, which is
+why Recovery Granted exists and why `grant_expires_at` bounds the exposure.
+
+Lookups before Activation
+: A flow that finds accounts from a phone number or an email address must not
+announce a Recovery to the accounts it merely looked up. Requirement 10 of
+{{transmitter-requirements}} keeps such lookups out of every Event Stream.
+
 # Privacy Considerations {#privacy-considerations}
 
 Correlation across Receivers
@@ -628,8 +762,10 @@ value for each Receiver.
 
 Correlation by time
 : An identical `event_timestamp` arriving at several Receivers is a weaker
-correlator of the same kind. CAEP Credential Change already carries it. This
-specification does not require coarsening it ({{open-issues}}).
+correlator of the same kind. CAEP Credential Change already carries it. So do
+`cancellable_until`, `grant_expires_at` and `prior_credentials_until`, which
+derive from the same moments. This specification does not require coarsening
+them ({{open-issues}}).
 
 Data minimization
 : Events carry no recovery contacts, vouchers, staff or documents (requirement
@@ -642,6 +778,73 @@ Recovery.
 
 --- back
 
+# Recovery Patterns {#deployed-flows}
+
+This appendix is informative. It describes recovery patterns in common use and
+maps each onto the events of this specification, to show that the events fit
+recovery flows generally rather than one design.
+
+Lookup before the account is known
+: A flow begins from a phone number, a recovery email address or a name, and
+lists the accounts that match once the person passes a check. Activation is
+when an account is chosen; the lookup alone is not announced (requirement 10
+of {{transmitter-requirements}}). A flow that continues for several accounts is
+a separate Recovery Attempt for each.
+
+Waiting period the account holder can cancel
+: Recovery proceeds only after a delay of hours to weeks, during which a device
+still signed in, the account's password or another Prior Credential cancels it.
+Recovery Activated with `cancellable_until`; Recovery Cancelled with
+`prior-credential` or `account-holder`.
+
+Temporary access credential
+: Once verified, the account holder receives a time-limited pass, valid for
+minutes to days, through which new credentials are registered; earlier
+credentials remain. Recovery Granted with `grant_expires_at` and
+`prior_credentials` `retained`; Recovery Completed when a new credential is
+registered; Recovery Cancelled with `expired` if the pass is never used.
+
+Administrator reset with an expiring link
+: An administrator resets the account's credentials at once, and the account
+holder sets new ones through an emailed link that expires, or with a temporary
+password the administrator sets. Recovery Granted with `prior_credentials`
+`revoked`, `grant_expires_at` and `initiating_entity` `admin`; Recovery
+Completed when a new credential is set; Recovery Cancelled with `expired`
+otherwise.
+
+Direct reset
+: The new credential is set in the step that verifies the account holder, and
+other sessions end, sometimes with exceptions. Recovery Completed, without
+Recovery Granted.
+
+Recovery contacts
+: People the account holder designated in advance help them back in: a
+contact's device releases an authorization after security checks, or a
+threshold of contacts confirms the account holder. Recovery Granted when the
+authorization is presented or the threshold is met, then Recovery Completed;
+`recovery_method` `recovery-contact` if the Transmitter discloses it.
+
+Guardians with a cancellation delay
+: Guardians, or a recoverer designated in advance, start the recovery of an
+account; its owner, with the agreement of guardians or signers where the
+account requires it, can cancel it during a delay of days to weeks; executing
+it replaces the owner's keys. Recovery Activated with `cancellable_until`;
+Recovery Cancelled with `prior-credential` or `recovery-contact`; Recovery
+Completed with `prior_credentials` `revoked`.
+
+Scheduled revocation of Prior Credentials
+: Methods removed in the course of a recovery stay usable for a period, such as
+thirty days, and their removal can be undone meanwhile. Recovery Completed with
+`prior_credentials` `retained` and `prior_credentials_until` at the end of the
+period; a dispute within it is what Recovery Reversed describes.
+
+Across these patterns the account is not always known when recovery begins,
+the party that starts it is often not the account holder, recovery often ends
+with a grant rather than a bound credential, and Prior Credentials are revoked
+at the grant, at binding, after a delay or not at all. The definitions of
+Activation and Recovery Grant, Recovery Granted, and `prior_credentials_until`
+exist for these differences.
+
 # Implementation Status {#implementation-status}
 
 This section records known implementations at the time of writing, as the
@@ -650,8 +853,13 @@ publication as a final specification.
 
 Trustaige identity platform (Trustaige Limited)
 
+: Recovery mechanisms: recovery by email or recovery code, and recovery by
+recovery contacts, a threshold of whom confirm the account holder in person
+beside a new device. Both end by issuing a one-time passkey enrolment link,
+and both send the same events.
+
 : Transmitter: sends Recovery Activated with `recovery_id`, and Recovery
-Cancelled, Recovery Completed and Recovery Reversed, under interim Trustaige
+Cancelled, Recovery Granted, Recovery Completed and Recovery Reversed, under interim Trustaige
 event type URIs
 (`https://schemas.trustaige.com/secevent/recovery/event-type/`), to every
 Receiver with an Event Stream for the account. `recovery_id` is derived per
@@ -674,7 +882,12 @@ by the completion time, which a Receiver whose stream began later lacks;
 revoking everything since completion can sign out the rightful account holder;
 the first implementation left credentials bound by the Recovered Credential in
 place after a Reversal (now requirement 4); and the Receiver chose its own
-reduced-trust policy without `limited_trust_until`.
+reduced-trust policy without `limited_trust_until`. Recovery by recovery
+contacts begins before the account is known, since the new device does not
+say whose it is until the first contact confirms the account holder, which led
+to the definition of Activation. Both mechanisms first sent Recovery Completed
+when the enrolment link was issued, before any credential was bound, which led
+to Recovery Granted.
 
 # Open Issues {#open-issues}
 
@@ -691,8 +904,13 @@ reduced-trust policy without `limited_trust_until`.
    with `recovery_id`) join the CAEP Interoperability Profile?
 7. The working group has no written process for new event types
    {{SSWG-ISSUE-21}}. Is an individual draft the preferred route?
-8. Should the specification give guidance on coarsening `event_timestamp`
-   across Receivers?
+8. Should the specification give guidance on coarsening `event_timestamp`,
+   and the other times derived from it, across Receivers?
+9. CAEP's `initiating_entity` has no value for a recovery contact or guardian,
+   who starts or approves the Recovery in several deployed flows. Should this
+   specification define one, or leave it to `recovery_method`?
+10. Should a Recovery Grant be announced by its own event type, as here, or by a
+    claim on Recovery Completed?
 
 # Acknowledgements
 
@@ -719,6 +937,20 @@ Agreement. If the working group adopts this draft, the OpenID Foundation's
 notices replace this section.
 
 # Document History
+
+-01
+
+* Defined Activation: an attempt is announced only once it is associated with
+  an account, and enrolling a recovery method is not an attempt.
+* Added Recovery Granted and the Recovery Grant, for flows that end by issuing
+  a time-limited means to bind a new credential rather than binding one.
+* Added `cancellable_until` on Recovery Activated, `prior_credentials_until` on
+  Recovery Granted and Recovery Completed, and `grant_expires_at`.
+* Added the `cancelled_by` value `recovery-contact`.
+* Added transmitter requirements 10 and 11, receiver guidance for Recovery
+  Granted, and security and privacy considerations for grants and lookups.
+* Added an appendix mapping common recovery patterns onto the events, and open
+  issues 9 and 10.
 
 -00
 
