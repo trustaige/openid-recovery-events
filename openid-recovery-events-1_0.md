@@ -111,11 +111,10 @@ uses to verify the account holder, and disclose no such mechanism.
 
 # Introduction {#introduction}
 
-Phishing-resistant authentication moves account takeover towards account
-recovery: an attacker impersonates the account holder to a support desk,
-persuades a trusted contact, or defeats a remote identity check. When such a
-recovery succeeds, the account has been taken over, yet to a Receiver it looks
-the same as an account in steady use.
+The stronger an account's credentials, the more an attacker turns to the
+process that replaces them: account recovery. A recovery that succeeds for an
+attacker is an account takeover, yet to a Receiver the account looks the same
+as one in steady use.
 
 The RISC profile {{RISC}} defines Recovery Activated, which signals that an
 account activated a recovery flow. It carries no attributes, and no event says
@@ -166,15 +165,14 @@ completed. A completed Recovery Attempt may later be reversed.
 Activation
 : The point at which the Transmitter first associates a Recovery Attempt with
 an account. A flow that begins before the account is known, for example by
-looking up accounts from a phone number or an email address, is activated
-only once it is associated with one. A flow associated with several accounts
-is a separate Recovery Attempt for each. Enrolling a recovery method, such as
-designating a recovery contact, is not an Activation.
+looking up accounts from an identifier the person supplies, is activated only
+once it is associated with one. A flow associated with several accounts is a
+separate Recovery Attempt for each. Enrolling or changing a means of recovery
+is not an Activation.
 
 Recovery Grant
 : A time-limited means, issued when a Recovery Attempt succeeds, through which
-a new credential can be bound to the account, such as a reset link, a
-temporary access code or a one-time enrolment. A Recovery that binds the new
+a new credential can be bound to the account. A Recovery that binds the new
 credential directly issues none.
 
 Prior Credential
@@ -229,9 +227,7 @@ A Transmitter:
    identifier of the Subject, nor from the value sent to another Receiver;
 4. MUST NOT reuse a `recovery_id` for another Recovery Attempt.
 
-A keyed hash of an internal identifier of the Recovery Attempt and an
-identifier of the Receiver, truncated to at least 128 bits, satisfies these
-requirements. Requirement 2 exists because one account's Recovery is often
+Requirement 2 exists because one account's Recovery is often
 announced to several Receivers, such as every relying party the account signs
 in to; it is the reason OpenID Connect offers pairwise subject identifiers
 ({{OIDC}} Section 8). See {{privacy-considerations}}.
@@ -442,7 +438,7 @@ the Recovery Grant was issued.
 }
 ~~~
 {: #recovery-granted-example title="Example: an administrator reset that
-revoked the Prior Credentials and issued a one-hour enrolment link"}
+revoked the Prior Credentials and issued a Recovery Grant valid for one hour"}
 
 ## Recovery Completed {#recovery-completed}
 
@@ -489,17 +485,20 @@ or not this claim is present.
 
 recovery_method
 
-> OPTIONAL, JSON string: a coarse family of the verification relied on. A
-Transmitter MAY omit this claim. When present, it MUST be one of the following
-strings, or a value supported mutually by the Transmitter and the Receiver:
+> OPTIONAL, JSON string: the kind of trust the Recovery relied on, never the
+means by which it was established. A Transmitter MAY omit this claim. When
+present, it MUST be one of the following strings, or a value supported
+mutually by the Transmitter and the Receiver:
 >
-> * `recovery-contact`: one or more people designated in advance approved it
-> * `identity-proofing`: document or biometric identity verification
+> * `recovery-contact`: one or more people the account holder designated in
+>   advance confirmed them
+> * `enrolled-channel`: control of a channel the account holder registered in
+>   advance
+> * `enrolled-secret`: a secret issued to the account holder in advance
+> * `identity-proofing`: verification of the person against evidence of their
+>   identity
 > * `admin-assisted`: an administrator or support agent of the Transmitter
 >   restored access
-> * `email-link`
-> * `phone`
-> * `recovery-code`
 
 When `event_timestamp` is included, its value MUST represent the time at which
 the Recovered Credential was bound.
@@ -521,7 +520,6 @@ the Recovered Credential was bound.
         "https://schemas.openid.net/secevent/risc/event-type/recovery-completed": {
             "recovery_id": "c39e1b7d5a04f2e8b61d9c07a3f5e214",
             "prior_credentials": "retained",
-            "credential_type": "fido2-platform",
             "initiating_entity": "user",
             "event_timestamp": 1796601600
         }
@@ -672,9 +670,8 @@ A Transmitter that supports this specification:
 7. MUST send Recovery Contested before restricting an account because of a
    competing claim, and MUST later settle the Contest with Recovery Completed,
    Recovery Cancelled or Recovery Reversed under the same `recovery_id`;
-8. MUST NOT include in any event the identity of recovery contacts, vouchers,
-   support staff, documents, or any other party or artifact relied on to verify
-   the account holder;
+8. MUST NOT include in any event the identity of any party, or any detail of
+   any evidence, relied on to verify the account holder;
 9. MUST inform the account holder of every Recovery Attempt through every
    channel the Transmitter holds for them;
 10. MUST NOT send Recovery Activated, or any other event about a Recovery
@@ -747,7 +744,7 @@ the moment it is issued, not from the moment a credential is bound, which is
 why Recovery Granted exists and why `grant_expires_at` bounds the exposure.
 
 Lookups before Activation
-: A flow that finds accounts from a phone number or an email address must not
+: A flow that finds accounts from an identifier the person supplies must not
 announce a Recovery to the accounts it merely looked up. Requirement 10 of
 {{transmitter-requirements}} keeps such lookups out of every Event Stream.
 
@@ -768,8 +765,8 @@ derive from the same moments. This specification does not require coarsening
 them ({{open-issues}}).
 
 Data minimization
-: Events carry no recovery contacts, vouchers, staff or documents (requirement
-8 of {{transmitter-requirements}}).
+: Events carry no party or evidence relied on to verify the account holder
+(requirement 8 of {{transmitter-requirements}}).
 
 Disclosure
 : A Transmitter informs the account holder of every Recovery Attempt. A
@@ -785,29 +782,28 @@ maps each onto the events of this specification, to show that the events fit
 recovery flows generally rather than one design.
 
 Lookup before the account is known
-: A flow begins from a phone number, a recovery email address or a name, and
-lists the accounts that match once the person passes a check. Activation is
+: A flow begins from an identifier the person supplies, and lists the accounts
+that match once the person passes a check. Activation is
 when an account is chosen; the lookup alone is not announced (requirement 10
 of {{transmitter-requirements}}). A flow that continues for several accounts is
 a separate Recovery Attempt for each.
 
 Waiting period the account holder can cancel
-: Recovery proceeds only after a delay of hours to weeks, during which a device
-still signed in, the account's password or another Prior Credential cancels it.
+: Recovery proceeds only after a delay of hours to weeks, during which any
+Prior Credential, or a session the account holder still holds, cancels it.
 Recovery Activated with `cancellable_until`; Recovery Cancelled with
 `prior-credential` or `account-holder`.
 
-Temporary access credential
-: Once verified, the account holder receives a time-limited pass, valid for
-minutes to days, through which new credentials are registered; earlier
-credentials remain. Recovery Granted with `grant_expires_at` and
-`prior_credentials` `retained`; Recovery Completed when a new credential is
-registered; Recovery Cancelled with `expired` if the pass is never used.
+Time-limited access
+: Once verified, the account holder receives access valid for minutes to days,
+through which new credentials are bound; earlier credentials remain. Recovery
+Granted with `grant_expires_at` and `prior_credentials` `retained`; Recovery
+Completed when a new credential is bound; Recovery Cancelled with `expired` if
+the access is never used.
 
-Administrator reset with an expiring link
-: An administrator resets the account's credentials at once, and the account
-holder sets new ones through an emailed link that expires, or with a temporary
-password the administrator sets. Recovery Granted with `prior_credentials`
+Administrator reset
+: An administrator revokes the account's credentials at once and issues the
+account holder a time-limited means to bind new ones. Recovery Granted with `prior_credentials`
 `revoked`, `grant_expires_at` and `initiating_entity` `admin`; Recovery
 Completed when a new credential is set; Recovery Cancelled with `expired`
 otherwise.
@@ -819,8 +815,8 @@ Recovery Granted.
 
 Recovery contacts
 : People the account holder designated in advance help them back in: a
-contact's device releases an authorization after security checks, or a
-threshold of contacts confirms the account holder. Recovery Granted when the
+contact releases an authorization, or a threshold of contacts confirms the
+account holder. Recovery Granted when the
 authorization is presented or the threshold is met, then Recovery Completed;
 `recovery_method` `recovery-contact` if the Transmitter discloses it.
 
@@ -828,13 +824,13 @@ Guardians with a cancellation delay
 : Guardians, or a recoverer designated in advance, start the recovery of an
 account; its owner, with the agreement of guardians or signers where the
 account requires it, can cancel it during a delay of days to weeks; executing
-it replaces the owner's keys. Recovery Activated with `cancellable_until`;
+it replaces the owner's credentials. Recovery Activated with `cancellable_until`;
 Recovery Cancelled with `prior-credential` or `recovery-contact`; Recovery
 Completed with `prior_credentials` `revoked`.
 
 Scheduled revocation of Prior Credentials
-: Methods removed in the course of a recovery stay usable for a period, such as
-thirty days, and their removal can be undone meanwhile. Recovery Completed with
+: Prior Credentials removed in the course of a recovery stay usable for a
+period, and their removal can be undone meanwhile. Recovery Completed with
 `prior_credentials` `retained` and `prior_credentials_until` at the end of the
 period; a dispute within it is what Recovery Reversed describes.
 
@@ -853,41 +849,30 @@ publication as a final specification.
 
 Trustaige identity platform (Trustaige Limited)
 
-: Recovery mechanisms: recovery by email or recovery code, and recovery by
-recovery contacts, a threshold of whom confirm the account holder in person
-beside a new device. Both end by issuing a one-time passkey enrolment link,
-and both send the same events.
-
-: Transmitter: sends Recovery Activated with `recovery_id`, and Recovery
-Cancelled, Recovery Granted, Recovery Completed and Recovery Reversed, under interim Trustaige
-event type URIs
-(`https://schemas.trustaige.com/secevent/recovery/event-type/`), to every
-Receiver with an Event Stream for the account. `recovery_id` is derived per
-Recovery Attempt and per Receiver, and an automated test fails if two
-Receivers' events about one Recovery share any value other than the
-timestamp. Lapsed attempts are announced by a periodic sweep. A Reversal
-also revokes every credential bound since by means of the Recovered
-Credential. Recovery Contested is not sent.
+: Coverage: as a Transmitter, Recovery Activated with `recovery_id`, Recovery
+Cancelled, Recovery Granted, Recovery Completed and Recovery Reversed, under
+interim event type URIs, for Recovery
+Attempts that end in a Recovery Grant and for Recovery Attempts that bind the
+Recovered Credential directly. Recovery Contested is not sent. `recovery_id`
+differs per Receiver, and no two Receivers' events about one Recovery share
+any value other than the timestamp.
 
 : Receiver: the same platform acts on these events from the token alone. It
-keeps one record per `recovery_id`; on Recovery Completed it
-holds the account holder's administrator roles until they re-confirm them or
-another administrator restores them; on Recovery Reversed it ends sessions and
-revokes refresh tokens issued since the Recovery completed.
+holds privileged actions from Recovery Granted, or from Recovery Completed when
+no grant was issued, and on Recovery Reversed revokes sessions and tokens
+issued since then.
 
 : Lessons: `recovery_id` was sufficient to relate every stage, including
-outcomes delivered before their activation; a cancellation outcome was needed
+outcomes delivered before their Activation; a cancellation outcome was needed
 to tell an ended attempt from a running one; a Receiver bounds what to revoke
 by the completion time, which a Receiver whose stream began later lacks;
 revoking everything since completion can sign out the rightful account holder;
 the first implementation left credentials bound by the Recovered Credential in
 place after a Reversal (now requirement 4); and the Receiver chose its own
-reduced-trust policy without `limited_trust_until`. Recovery by recovery
-contacts begins before the account is known, since the new device does not
-say whose it is until the first contact confirms the account holder, which led
-to the definition of Activation. Both mechanisms first sent Recovery Completed
-when the enrolment link was issued, before any credential was bound, which led
-to Recovery Granted.
+reduced-trust policy without `limited_trust_until`. A Recovery Attempt that
+began before the account was known led to the definition of Activation, and
+sending Recovery Completed when a Recovery Grant was issued, before any
+credential was bound, led to Recovery Granted.
 
 # Open Issues {#open-issues}
 
@@ -938,6 +923,8 @@ notices replace this section.
 
 # Document History
 
+[[ To be removed from the final specification ]]
+
 -01
 
 * Defined Activation: an attempt is announced only once it is associated with
@@ -947,6 +934,12 @@ notices replace this section.
 * Added `cancellable_until` on Recovery Activated, `prior_credentials_until` on
   Recovery Granted and Recovery Completed, and `grant_expires_at`.
 * Added the `cancelled_by` value `recovery-contact`.
+* Replaced the `recovery_method` values that named mechanisms (`email-link`,
+  `phone`, `recovery-code`) with `enrolled-channel` and `enrolled-secret`, so
+  that each value names the kind of trust relied on.
+* Removed wording that named credentials, channels or techniques, including
+  the suggested construction of `recovery_id`, so that the text describes
+  outcomes only.
 * Added transmitter requirements 10 and 11, receiver guidance for Recovery
   Granted, and security and privacy considerations for grants and lookups.
 * Added an appendix mapping common recovery patterns onto the events, and open
